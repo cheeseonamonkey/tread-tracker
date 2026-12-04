@@ -6,6 +6,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
 import dev.treadtracker.app.util.Dates
 import android.database.sqlite.SQLiteOpenHelper
+import android.provider.Settings
 import dev.treadtracker.app.util.Prefs
 
 /**
@@ -22,7 +23,7 @@ class StepDb(private val context: Context) :
 
     companion object {
         const val DB_NAME = "DAY_WALK_COUNT"
-        const val DB_VERSION = 2
+        const val DB_VERSION = 3
         const val TABLE = "DAY_WALK_COUNT"
         const val COL_ID = "_id"
         const val COL_DATE = "date"
@@ -48,11 +49,16 @@ class StepDb(private val context: Context) :
 
         private const val CHECKPOINT_SQL =
             "CREATE TABLE IF NOT EXISTS sensor_checkpoint(" +
-                "id INTEGER PRIMARY KEY CHECK(id=1), raw INTEGER NOT NULL, seen_at INTEGER NOT NULL)"
+                "id INTEGER PRIMARY KEY CHECK(id=1), raw INTEGER NOT NULL, seen_at INTEGER NOT NULL, " +
+                "boot_count INTEGER NOT NULL DEFAULT -1)"
 
         private const val UNIQUE_INDEX_SQL =
             "CREATE UNIQUE INDEX IF NOT EXISTS index_day_walk_date_hour " +
                 "ON $TABLE($COL_DATE, $COL_HOUR)"
+    }
+
+    private val bootCount by lazy {
+        Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1)
     }
 
     /** In-memory row for one (date, hour) bucket. */
@@ -87,6 +93,18 @@ class StepDb(private val context: Context) :
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         // Additive migration: never discard steps, checkpoints, or corrections.
         if (oldVersion < 2) db.execSQL(MANUAL_SQL)
+        if (oldVersion < 3) {
+            db.execSQL(CHECKPOINT_SQL)
+            val hasBootCount = db.rawQuery("PRAGMA table_info(sensor_checkpoint)", null).use { cursor ->
+                val name = cursor.getColumnIndexOrThrow("name")
+                var found = false
+                while (cursor.moveToNext()) if (cursor.getString(name) == "boot_count") found = true
+                found
+            }
+            if (!hasBootCount) db.execSQL(
+                "ALTER TABLE sensor_checkpoint ADD COLUMN boot_count INTEGER NOT NULL DEFAULT -1"
+            )
+        }
     }
 
     override fun onOpen(db: SQLiteDatabase) {
@@ -126,8 +144,8 @@ class StepDb(private val context: Context) :
 
     /**
      * Commit the cumulative sensor checkpoint and steps in one transaction.
-     * A fresh baseline, reboot/reset, or a gap across midnight yields no
-     * steps: the sensor does not tell us when steps were taken while inactive.
+     * A fresh baseline or reboot/reset yields no steps. Same-boot deltas
+     * spanning midnight are credited to the last step timestamp rather than lost.
      */
     fun recordCounter(raw: Long, now: Long, kcal: Double, meters: Double): Int {
         if (raw < 0) return 0
@@ -136,16 +154,18 @@ class StepDb(private val context: Context) :
         try {
             var previousRaw = -1L
             var previousAt = -1L
-            sql.rawQuery("SELECT raw,seen_at FROM sensor_checkpoint WHERE id=1", null).use {
+            var previousBoot = -1
+            sql.rawQuery("SELECT raw,seen_at,boot_count FROM sensor_checkpoint WHERE id=1", null).use {
                 if (it.moveToFirst()) {
                     previousRaw = it.getLong(0)
                     previousAt = it.getLong(1)
+                    previousBoot = it.getInt(2)
                 }
             }
-            val delta = CounterDelta.between(previousRaw, previousAt, raw, now)
+            val delta = CounterDelta.between(previousRaw, previousAt, raw, now, previousBoot, bootCount)
             sql.execSQL(
-                "INSERT OR REPLACE INTO sensor_checkpoint(id,raw,seen_at) VALUES(1,?,?)",
-                arrayOf(raw, now)
+                "INSERT OR REPLACE INTO sensor_checkpoint(id,raw,seen_at,boot_count) VALUES(1,?,?,?)",
+                arrayOf(raw, now, bootCount)
             )
             if (delta > 0) incrementHour(sql, delta, now, kcal, meters, 0L)
             sql.setTransactionSuccessful()

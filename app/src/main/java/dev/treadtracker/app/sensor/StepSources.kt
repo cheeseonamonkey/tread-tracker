@@ -16,7 +16,7 @@ interface StepSource {
         fun onSteps(count: Int, eventTimeMillis: Long)
     }
 
-    val isHardware: Boolean
+    val requiresWakeLock: Boolean
     val available: Boolean
     fun start(): Boolean
     fun stop()
@@ -31,9 +31,10 @@ class HardwareStepSource(
     context: Context,
     private val onReading: (Long, Long) -> Unit
 ) : StepSource, SensorEventListener {
-    override val isHardware = true
+    override val requiresWakeLock = false
     private val manager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
-    private val sensor = manager.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
+    private val sensor = manager.getDefaultSensor(Sensor.TYPE_STEP_COUNTER, true)
+        ?: manager.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
     override val available get() = sensor != null
 
     override fun start(): Boolean = sensor?.let {
@@ -60,9 +61,10 @@ class HardwareStepDetectorSource(
     context: Context,
     private val listener: StepSource.Listener
 ) : StepSource, SensorEventListener {
-    override val isHardware = true
     private val manager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
-    private val sensor = manager.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR)
+    private val sensor = manager.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR, true)
+        ?: manager.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR)
+    override val requiresWakeLock get() = sensor?.isWakeUpSensor == false
     override val available get() = sensor != null
 
     override fun start(): Boolean = sensor?.let {
@@ -115,7 +117,7 @@ class AccelerometerStepSource(
         private const val ALPHA = 0.10f
     }
 
-    override val isHardware = false
+    override val requiresWakeLock = true
 
     private val sensorManager =
         context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
