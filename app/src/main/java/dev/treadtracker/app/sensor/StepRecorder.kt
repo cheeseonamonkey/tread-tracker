@@ -21,7 +21,7 @@ class StepRecorder(
     private val widgetIntervalMs = 60_000L
     @Volatile private var active = false
     val available: Boolean get() = source != null
-    val usesAccelerometer: Boolean get() = source?.isHardware == false
+    val requiresWakeLock: Boolean get() = source?.requiresWakeLock == true
 
     fun start() {
         if (source != null || !Prefs.isCountingEnabled(context)) return

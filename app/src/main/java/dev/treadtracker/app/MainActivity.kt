@@ -120,8 +120,14 @@ class MainActivity : AppCompatActivity() {
             ContextCompat.RECEIVER_NOT_EXPORTED)
         stepReceiverRegistered = true
         refreshPermissionBanner()
-        StepService.refresh(this)
         reload()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Retry from a visible Activity, including after returning from system settings.
+        refreshPermissionBanner()
+        StepService.refresh(this)
     }
 
     override fun onStop() {

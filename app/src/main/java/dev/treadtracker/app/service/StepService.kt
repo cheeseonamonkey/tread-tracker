@@ -67,15 +67,11 @@ class StepService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        if (!Prefs.isCountingEnabled(this)) {
+        if (!startForegroundSafely() || !Prefs.isCountingEnabled(this)) {
             stopSelf()
             return
         }
         db = StepDb(this)
-        if (!startForegroundSafely()) {
-            stopSelf()
-            return
-        }
         recorder = StepRecorder(this, db, executor) {
             val now = SystemClock.elapsedRealtime()
             if (now - lastBroadcastAt >= UPDATE_INTERVAL_MS) {
@@ -88,17 +84,20 @@ class StepService : Service() {
             stopSelf()
             return
         }
-        // Hardware step counters remain active during device sleep without a wake lock.
-        // Software accelerometer fallback needs the CPU awake to process samples.
-        if (recorder.usesAccelerometer) {
+        // Cumulative counters survive suspend. Non-wake-up event sources need
+        // the CPU awake to avoid losing individual events from the sensor FIFO.
+        if (recorder.requiresWakeLock) {
             val pm = getSystemService(POWER_SERVICE) as PowerManager
             wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,
-                "$packageName:accelerometer").also { it.acquire() }
+                "$packageName:step-events").also { it.acquire() }
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (!Prefs.isCountingEnabled(this) || !::recorder.isInitialized) return START_NOT_STICKY
+        if (!Prefs.isCountingEnabled(this) || !::recorder.isInitialized || !recorder.available) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
         if (intent?.action == ACTION_REFRESH) recorder.flush()
         return START_STICKY
     }

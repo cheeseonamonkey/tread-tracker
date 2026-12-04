@@ -45,16 +45,16 @@ All step data is stored locally in SQLite. There is no `INTERNET` or `ACCESS_NET
 
 ## Background counting (v1.0.3+)
 
-The hardware step counter remains registered in a persistent **health foreground service**, including when the app is closed. The service restarts after boot or an app update when permission has already been granted and counting is enabled. It is designed to be low-power on devices with a hardware counter. Accelerometer-only devices use a partial wake lock and consume more battery.
+The hardware step counter remains registered in a persistent **health foreground service**, including when the app is closed. The service restarts after boot or an app update when permission has already been granted and counting is enabled. It is designed to be low-power on devices with a hardware counter. Accelerometer-only devices and non-wake-up step-detector fallbacks use a partial wake lock and consume more battery.
 
 **Android requires an ongoing foreground-service notification.** We keep it silent, low-priority, and unchanged during counting. Android 13+ can hide it from the notification drawer if notifications are disabled, but it remains visible in the system foreground-service task manager. Android 12 and earlier generally show the notification. This is the OS tradeoff for reliable background tracking; the app does not bypass it.
 
-Android may terminate services after force-stop, power restrictions, or vendor-specific battery policies; continuous tracking is best-effort within Android's normal lifecycle rules. Hardware step-counter readings are cumulative since boot while activated, but are not timestamped per individual step: a gap spanning midnight cannot be precisely allocated to both days.
+Android may terminate services after force-stop, power restrictions, or vendor-specific battery policies; continuous tracking is best-effort within Android's normal lifecycle rules. Hardware step-counter readings are cumulative since boot while activated, but are not timestamped per individual step: a gap spanning midnight cannot be precisely allocated to both days. Same-boot deltas are preserved and credited to the most recent step timestamp; a changed boot identity establishes a new baseline. An existing checkpoint without a boot identity is re-baselined once on upgrade.
 
 ## Power and reliability (v1.0.4+)
 
 - Prioritize the hardware **step counter** (low-power, cumulative readings) or hardware **step detector**. Only fall back to the CPU-driven accelerometer if neither is available.
-- Register the hardware counter without polling. Prefer prompt delivery/persistence over 60-second batching, reducing steps lost during abrupt termination or reboot. Sensor timestamps preserve when events occurred.
+- Register the hardware counter without polling, preferring wake-up variants when available. Prefer prompt delivery/persistence over 60-second batching, reducing steps lost during abrupt termination or reboot. Sensor timestamps preserve when events occurred.
 - Refresh display data when the app opens; throttle widget/UI refreshes, but commit detected steps immediately rather than leaving them uncommitted in memory.
 - **Settings → Background reliability** shows the detected sensor and opens system settings for battery restrictions and the foreground-service notification channel. For maximum persistence, allow background activity and select Unrestricted when offered. On Android 12, set the tracking notification to Silent / Minimize when supported; hiding it entirely is not normally possible. On Android 13+, notification permission may be denied without stopping the foreground service.
 - Software accelerometer fallback needs continuous sensor processing and can consume substantial battery; that hardware limitation cannot be solved just by hiding the notification.

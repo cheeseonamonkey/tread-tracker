@@ -40,7 +40,8 @@
         <service
             android:name=".service.StepService"
             android:exported="false"
-            android:foregroundServiceType="health" />
+            android:foregroundServiceType="health"
+            android:stopWithTask="false" />
 
         <receiver android:name=".service.BootReceiver" android:exported="false">
             <intent-filter>
